@@ -1,5 +1,6 @@
 import { TABLES, type Data, type Settings, type TableName, type Tables } from "../types";
 import { cleanSettings } from "../backup";
+import { localSplit, resetDemoSplit } from "./local-split";
 import { seedData } from "./seed";
 import { ConflictError, type AuthState, type NewRow, type Repo } from "./types";
 
@@ -90,6 +91,21 @@ export class LocalRepo implements Repo {
   }
 
   async syncNotifications() {}
+
+  // Split (demo): same rules as the database, see local-split.ts.
+  loadSplit = localSplit.load;
+  createGroup = localSplit.createGroup;
+  updateGroup = localSplit.updateGroup;
+  addMember = localSplit.addMember;
+  renameMember = localSplit.renameMember;
+  resetInvite = localSplit.resetInvite;
+  removeMember = localSplit.removeMember;
+  inviteInfo = localSplit.inviteInfo;
+  joinGroup = localSplit.joinGroup;
+  saveExpense = localSplit.saveExpense;
+  deleteExpense = localSplit.deleteExpense;
+  restoreExpense = localSplit.restoreExpense;
+  deleteGroup = localSplit.deleteGroup;
   async savePushSubscription() {}
   async sendTestReminder() {}
   async calendarFeed() {
@@ -99,4 +115,5 @@ export class LocalRepo implements Repo {
 
 export function resetDemoData() {
   localStorage.removeItem(KEY);
+  resetDemoSplit();
 }

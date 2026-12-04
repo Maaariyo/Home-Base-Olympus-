@@ -1,7 +1,7 @@
 // Service worker: keeps the site usable offline, shows push reminders and handles their buttons.
 // Bump CACHE when the caching rules change; old caches are deleted on activate.
 const CACHE = "home-base-v1";
-const PAGES = ["/", "/calendar", "/tasks", "/attendance", "/timetable", "/settings", "/plan"];
+const PAGES = ["/", "/calendar", "/tasks", "/attendance", "/timetable", "/settings", "/plan", "/split"];
 
 // On install, store every page and the scripts and styles they load, so the site opens with no signal.
 self.addEventListener("install", (event) => {

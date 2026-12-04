@@ -10,6 +10,7 @@ Tasks, calendar and attendance for one student, as a website. Works on phone and
 - **Grades**: weighted components per subject and the average you need on the rest.
 - **Reminders**: push notifications, a Sunday digest of the week ahead, and "safe to skip?" hints on Today.
 - **Calendar feed**: a private link that puts your classes, deadlines and events into Google or Apple Calendar.
+- **Split**: shared expenses with friends, in its own section. Groups, invite links, equal / exact / percentage / share splits, several payers, repeating bills, simplified debts, settle-up, history with restore, CSV export.
 - **Offline**: after one visit the site opens with no signal and shows your last saved copy.
 - Dark mode, phone and desktop layouts, installable from the browser.
 
@@ -33,6 +34,8 @@ Open http://localhost:3000. With no database connected, the site runs in **demo 
 3. **Authentication → Sign In / Providers → Email**: for a personal planner, turn **Confirm email** off. Supabase's built-in email sender allows only a few emails per hour.
 4. Click **Connect** at the top of the project page (or **Settings → API Keys**): copy the Project URL and the **publishable** key (`sb_publishable_…`) into `.env.local`, using [`.env.example`](.env.example) as the template. Never use a secret key in the site.
 5. **Close sign-ups** once your own account exists: **Authentication → Sign In / Providers** (in some dashboard versions **Authentication → Settings**), turn off **Allow new users to sign up**. Anyone else who tries sees "New sign-ups are closed on this site." Turn it back on when a classmate wants to join.
+
+**Using Split with friends.** Friends need their own accounts, so **sign-ups must stay open** (step 5 is the opposite; pick one). With **Confirm email** on, add your site's address under **Authentication → URL Configuration → Redirect URLs**, and set up custom SMTP for anyone outside your Supabase team (the built-in sender only reaches team members). Then in a group, open **People** and send each person their own invite link; whoever opens a link can join as that person.
 
 **Password reset.** "Forgot password?" on the sign-in screen emails a link that opens a "Set a new password" screen. Two Supabase limits apply to its built-in email: it delivers **only to members of your Supabase team**, and only about **2 emails an hour**. So sign up in Home Base with the same email you use for Supabase. For classmates, add a custom SMTP provider under **Authentication → Emails**. The link returns to your Site URL; for local testing, add `http://localhost:3000` under **Authentication → URL Configuration → Redirect URLs**.
 
@@ -107,6 +110,8 @@ Browser tests in [`e2e/`](e2e) (29) click through the demo site and the account 
 
 ## Limits to know
 
+- **Split invite links are like keys.** Anyone holding one can join as that person and see the group. Send each link only to its person; "New link" cancels the old one.
+- **Split shows changes from others when you open or return to the page**, not live.
 - **Offline is read-only.** After one visit the site opens without a connection and shows the copy saved at your last load; changes need a connection.
 - **Calendar apps refresh on their own schedule** (Google: every few hours), so a change can take a while to show there.
 - **Free Supabase projects pause after 7 days with little activity.** Reminders stop until you resume the project in the dashboard. Reminders more than 6 hours late are dropped rather than sent late.

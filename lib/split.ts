@@ -86,6 +86,9 @@ export interface ExpenseInput {
   shares: Omit<SplitShare, "expense_id">[];
 }
 
+/** localStorage key for an invite link opened while signed out, so it still works after sign-in. */
+export const PENDING_JOIN = "home-base-pending-join";
+
 export const CURRENCIES = ["INR", "USD", "EUR", "GBP", "AED", "SGD", "AUD", "CAD", "JPY"];
 export const CATEGORIES = ["General", "Food", "Groceries", "Travel", "Stay", "Transport", "Rent", "Utilities", "Entertainment", "Shopping", "Other"];
 export const MAX_AMOUNT = 1_000_000_000_000; // 10 billion in major units: far above any real expense

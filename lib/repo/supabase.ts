@@ -1,5 +1,6 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { cleanSettings } from "../backup";
+import type { ExpenseInput, GroupKind, SplitData, SplitExpense, SplitGroup, SplitMember, SplitShare } from "../split";
 import { NO_OWNER, type PlannedNotification } from "../reminders";
 import { TABLES, type Data, type Settings, type TableName, type Tables } from "../types";
 import { ConflictError, OfflineError, type AuthState, type NewRow, type Repo } from "./types";
@@ -11,7 +12,7 @@ const unreachable = (message: string) => (typeof navigator !== "undefined" && !n
 
 function check<T>(res: Res<T>): T {
   if (res.error) {
-    if (res.error.code === "23505") throw new ConflictError(); // unique key: another device got there first
+    if (res.error.code === "23505" || res.error.code === "40001") throw new ConflictError(); // another device got there first
     if (unreachable(res.error.message)) throw new OfflineError();
     throw new Error(res.error.message);
   }
@@ -57,10 +58,12 @@ export class SupabaseRepo implements Repo {
   }
 
   /** Every row of a table, in pages: the API returns at most 1000 rows per request and says nothing about the rest. */
-  private async all<T>(table: string, columns = "*"): Promise<T[]> {
+  private async all<T>(table: string, columns = "*", order: string[] = ["id"]): Promise<T[]> {
     const out: T[] = [];
     for (let from = 0; ; from += 1000) {
-      const page = check(await this.sb.from(table).select(columns).order("id").range(from, from + 999)) as T[];
+      let q = this.sb.from(table).select(columns);
+      for (const o of order) q = q.order(o);
+      const page = check(await q.range(from, from + 999)) as T[];
       out.push(...page);
       if (page.length < 1000) return out;
     }
@@ -250,6 +253,72 @@ export class SupabaseRepo implements Repo {
       check(await this.sb.from("notifications").upsert(payload.slice(i, i + 500), { onConflict: "user_id,key", ignoreDuplicates: true }));
     }
     this.lastSync = signature;
+  }
+
+  async loadSplit(): Promise<SplitData> {
+    const me = await this.userId();
+    const key = `${CACHE_PREFIX}split:${me}`;
+    try {
+      const groups = await this.all<SplitGroup>("split_groups");
+      // Any member's visit creates repeat copies that are due (idempotent on the server).
+      for (const g of groups) check(await this.sb.rpc("split_generate_repeats", { p_group: g.id }));
+      const [members, expenses, shares] = await Promise.all([
+        this.all<SplitMember>("split_members"),
+        this.all<SplitExpense>("split_expenses"),
+        this.all<SplitShare>("split_shares", "*", ["expense_id", "member_id"]),
+      ]);
+      const out: SplitData = { me, groups, members, expenses: expenses.map((e) => ({ ...e, amount: Number(e.amount) })), shares: shares.map((s) => ({ ...s, paid: Number(s.paid), owed: Number(s.owed), input: s.input === null ? null : Number(s.input) })) };
+      try {
+        localStorage.setItem(key, JSON.stringify({ at: new Date().toISOString(), data: out }));
+      } catch {
+        /* the offline copy is a convenience */
+      }
+      return out;
+    } catch (e) {
+      const saved = e instanceof OfflineError ? localStorage.getItem(key) : null;
+      if (!saved) throw e;
+      const { at, data } = JSON.parse(saved) as { at: string; data: SplitData };
+      return { ...data, offlineSince: at };
+    }
+  }
+
+  async createGroup(g: { name: string; kind: GroupKind; currency: string; myName: string; people: string[] }) {
+    return check(await this.sb.rpc("split_create_group", { p_name: g.name, p_kind: g.kind, p_currency: g.currency, p_my_name: g.myName, p_people: g.people })) as string;
+  }
+  async updateGroup(id: string, g: { name: string; kind: GroupKind; simplify: boolean }) {
+    check(await this.sb.rpc("split_update_group", { p_group: id, p_name: g.name, p_kind: g.kind, p_simplify: g.simplify }));
+  }
+  async addMember(groupId: string, name: string) {
+    check(await this.sb.rpc("split_add_member", { p_group: groupId, p_name: name }));
+  }
+  async renameMember(memberId: string, name: string) {
+    check(await this.sb.rpc("split_rename_member", { p_member: memberId, p_name: name }));
+  }
+  async resetInvite(memberId: string) {
+    check(await this.sb.rpc("split_reset_invite", { p_member: memberId }));
+  }
+  async removeMember(memberId: string) {
+    check(await this.sb.rpc("split_remove_member", { p_member: memberId }));
+  }
+  async inviteInfo(token: string) {
+    const rows = check(await this.sb.rpc("split_invite_info", { p_token: token })) as { group_name: string; member_name: string }[];
+    return rows[0] ?? null;
+  }
+  async joinGroup(token: string) {
+    return check(await this.sb.rpc("split_join", { p_token: token })) as string;
+  }
+  async saveExpense(e: ExpenseInput, seen: string | null) {
+    const { shares, ...expense } = e;
+    check(await this.sb.rpc("split_save_expense", { p_expense: expense, p_shares: shares, p_seen: seen }));
+  }
+  async deleteExpense(id: string) {
+    check(await this.sb.rpc("split_delete_expense", { p_id: id }));
+  }
+  async restoreExpense(id: string) {
+    check(await this.sb.rpc("split_restore_expense", { p_id: id }));
+  }
+  async deleteGroup(id: string) {
+    check(await this.sb.rpc("split_delete_group", { p_group: id }));
   }
 
   async sendTestReminder() {

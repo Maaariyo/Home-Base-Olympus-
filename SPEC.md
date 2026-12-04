@@ -101,6 +101,19 @@ Unchanged from the Android spec and verified against a brute-force count for eve
 - **Safe to skip?**: each upcoming class on Today says whether missing it keeps that subject at or above target.
 - **Send a test**: Settings queues a test notification to check reminders reach the device.
 
+## Split (shared expenses)
+
+A separate section (`/split`) for splitting costs with friends, built from Splitwise's public API documentation and the MIT-licensed Spliit project as references for features and data model. No Splitwise code, branding or assets.
+
+- **Groups** (trip, home, couple, other) with one currency each. The creator names everyone; each person is a member row that works before they join, so expenses can be added for them straight away.
+- **Invites**: every member who has not joined has a single-use link (`/split?join=…`). Opening it shows the group and the name they will join as; they join only by tapping. A link stops working once used, when replaced ("New link"), or when the person is removed. A link opened while signed out survives sign-in or account confirmation. Everyone in a group sees the same data and can add, edit and delete its expenses.
+- **Expenses**: one payer or several; split equally (choose who), by exact amounts, by percentage or by shares. Amounts are whole paise (integers); rounding leftovers go to the largest fractions so every split adds up exactly. Save stays off until paid and owed both equal the total, with the gap shown. Categories, notes, dates, search, and repeats (weekly, every 2 weeks, monthly, yearly; created when anyone opens the group, at most 60 at a time per expense).
+- **Balances**: each person's net; suggested payments either simplified (fewest payments) or as originally owed, per group setting. "Record payment" saves a settle-up for money paid outside the app. Totals per currency on the group list; different currencies are never added together.
+- **History**: Activity lists who added, edited or deleted what; deleted expenses can be restored unless someone in them has left.
+- **People**: add, rename, remove (only at zero balance and not in a repeating expense; someone with history is marked as left so old expenses still add up), leave. Only the creator can delete a group, and only when everyone is settled or nobody else has joined.
+- **Export**: the group as CSV, one column per person and a balance row.
+- **Demo mode** has a sample trip and flat; invite links need Supabase.
+
 ## Security model
 
 - **Row Level Security** on every table: an account reads and writes only its own rows.
@@ -109,6 +122,7 @@ Unchanged from the Android spec and verified against a brute-force count for eve
 - **Functions without login** (`push`, `calendar`): the sender needs the cron secret; notification buttons need the notification's unguessable id and POST; the calendar needs the feed token. Every service-role query is pinned to the owner.
 - **Sign-in links**: the client does not read sessions from the address bar except from a password-reset link, ignores even that while someone is already signed in, and removes the link's query and hash from the address bar. Link errors show fixed wording. A reset request answers the same whether or not the account exists. The signed-in email is shown in the sidebar and Settings.
 - **Sign-out** removes this device's push subscription and the offline copy, and signs out on this device even without a connection.
+- **Split groups**: members can read a group's rows; nobody can write them directly. Every change goes through a database function that checks membership first and repeats every rule the form checks (sums, duplicates, members from the group, payments from one person to one other, stale edits). Outsiders see nothing; an invite link shows only the group's and person's name. Limits: 50 people per group, 100 groups per account, 10,000 expenses per group.
 - **Size limits** on every text and JSON column, so one account cannot fill the shared database; the forms use the same limits.
 - **Backup import**: every row is checked, damaged ones are dropped (and counted), ids are regenerated with links kept, and new rows are saved before old ones are removed.
 - **Browser security headers** (`vercel.json`, and `public/_headers` for Netlify and Cloudflare Pages, kept identical by a unit test): a Content-Security-Policy limiting scripts, styles, fonts and workers to the site itself and network calls to the site and `*.supabase.co`, no framing by other sites, `nosniff`, a referrer policy and a permissions policy. Browser tests run under these headers.
@@ -127,8 +141,8 @@ Unchanged from the Android spec and verified against a brute-force count for eve
 
 ## Browser tests
 
-`e2e/` holds 29 click-through tests: every page in light and dark mode, tasks with Undo, marking, timetable and its import, settings, skipped event dates, note links, the what-if planner, grades, offline use, keyboard focus, backup import with damaged entries, and the account screens against a mocked Supabase (sign-in, closed sign-ups, password reset, forged and broken links, offline banner, calendar link, sign-out cleanup, reset links while signed in), a timetable change that must keep a cancellation, and framing protection. They run with `npm run test:e2e` once the `playwright` dev dependency is approved and added; CI will then run them on every push.
+`e2e/` holds 36 click-through tests: every page in light and dark mode, tasks with Undo, marking, timetable and its import, settings, skipped event dates, note links, the what-if planner, grades, offline use, keyboard focus, backup import with damaged entries, and the account screens against a mocked Supabase (sign-in, closed sign-ups, password reset, forged and broken links, offline banner, calendar link, sign-out cleanup, reset links while signed in), a timetable change that must keep a cancellation, framing protection, and Split (balances, equal and exact splits, settle-up, delete and restore, removing someone who owes, new groups and invite links in the demo). They run with `npm run test:e2e` once the `playwright` dev dependency is approved and added; CI will then run them on every push.
 
 ## Out of scope
 
-Offline editing in hosted mode, sharing tasks with other accounts, Google sign-in (email + password only), changing the time of a single occurrence (skip it and add a one-off event instead), native apps.
+Offline editing in hosted mode, sharing tasks with other accounts, in Split: payments through the app, currency conversion, receipt photos, comments and notifications about group changes, Google sign-in (email + password only), changing the time of a single occurrence (skip it and add a one-off event instead), native apps.

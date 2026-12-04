@@ -1,9 +1,10 @@
 "use client";
 
-import { CalendarDays, CheckSquare, Grid3x3, Home, LoaderCircle, PieChart, Plus, Settings } from "lucide-react";
+import { CalendarDays, CheckSquare, Grid3x3, Home, LoaderCircle, PieChart, Plus, Settings, Wallet } from "lucide-react";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
-import { useState, type ReactNode } from "react";
+import { usePathname, useRouter } from "next/navigation";
+import { useEffect, useState, type ReactNode } from "react";
+import { PENDING_JOIN } from "@/lib/split";
 import { useStore } from "@/lib/store";
 import { Editors } from "./Editors";
 import { LoginScreen, SetPasswordScreen } from "./LoginScreen";
@@ -14,6 +15,7 @@ const NAV = [
   { href: "/calendar", label: "Calendar", Icon: CalendarDays },
   { href: "/tasks", label: "Tasks", Icon: CheckSquare },
   { href: "/attendance", label: "Attendance", Icon: PieChart },
+  { href: "/split", label: "Split", Icon: Wallet },
 ];
 const MORE = [
   { href: "/timetable", label: "Timetable", Icon: Grid3x3 },
@@ -23,9 +25,22 @@ const MORE = [
 export function AppShell({ children }: { children: ReactNode }) {
   const { auth, data, loadError, toasts, repo, refresh } = useStore();
   const pathname = usePathname();
+  const router = useRouter();
+
+  // An invite link opened while signed out (or before confirming a new account's email): keep it, and
+  // bring the person back to it once they are signed in. Joining always needs their explicit tap.
+  useEffect(() => {
+    try {
+      const token = new URLSearchParams(location.search).get("join");
+      if (pathname === "/split" && token) localStorage.setItem(PENDING_JOIN, token);
+      else if (auth?.kind === "signed-in" && localStorage.getItem(PENDING_JOIN)) router.replace(`/split?join=${encodeURIComponent(localStorage.getItem(PENDING_JOIN)!)}`);
+    } catch {
+      /* storage blocked: the link still works if opened again */
+    }
+  }, [auth?.kind, pathname, router]);
 
   if (!auth) return <FullScreenLoader />;
-  if (auth.kind === "signed-out") return <LoginScreen notice={auth.notice} />;
+  if (auth.kind === "signed-out") return <LoginScreen notice={auth.notice ?? (pendingInvite() ? "Sign in or create an account to join the group you were invited to." : undefined)} />;
   if (auth.kind === "recovery") return <SetPasswordScreen email={auth.email} />;
   if (!data) {
     return loadError ? (
@@ -171,6 +186,14 @@ export function Fab({ label, onClick, menu }: { label: string; onClick?: () => v
       </button>
     </div>
   );
+}
+
+function pendingInvite() {
+  try {
+    return new URLSearchParams(location.search).has("join") || !!localStorage.getItem(PENDING_JOIN);
+  } catch {
+    return false;
+  }
 }
 
 function FullScreenLoader() {

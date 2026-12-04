@@ -1,4 +1,5 @@
 import type { PlannedNotification } from "../reminders";
+import type { ExpenseInput, GroupKind, SplitData } from "../split";
 import type { Data, Settings, TableName, Tables } from "../types";
 
 export type AuthState =
@@ -54,4 +55,24 @@ export interface Repo {
   sendTestReminder(): Promise<void>;
   /** The private calendar-feed address (created on first use); `reset` replaces it. Null in demo mode. */
   calendarFeed(reset: boolean): Promise<string | null>;
+
+  // Split: expense groups shared with other accounts. Writes are checked on the server (schema.sql).
+  /** Every group this account is in, with members, expenses and shares (repeat copies created first). */
+  loadSplit(): Promise<SplitData>;
+  createGroup(g: { name: string; kind: GroupKind; currency: string; myName: string; people: string[] }): Promise<string>;
+  updateGroup(id: string, g: { name: string; kind: GroupKind; simplify: boolean }): Promise<void>;
+  addMember(groupId: string, name: string): Promise<void>;
+  renameMember(memberId: string, name: string): Promise<void>;
+  /** A new invite link for someone who has not joined; the old one stops working. */
+  resetInvite(memberId: string): Promise<void>;
+  /** Removes someone (or leaves, for yourself). Needs a zero balance. */
+  removeMember(memberId: string): Promise<void>;
+  inviteInfo(token: string): Promise<{ group_name: string; member_name: string } | null>;
+  /** Takes the invited person's place in the group; returns the group id. */
+  joinGroup(token: string): Promise<string>;
+  /** Adds or edits (with `seen`, the version last loaded) an expense and its shares. */
+  saveExpense(e: ExpenseInput, seen: string | null): Promise<void>;
+  deleteExpense(id: string): Promise<void>;
+  restoreExpense(id: string): Promise<void>;
+  deleteGroup(id: string): Promise<void>;
 }

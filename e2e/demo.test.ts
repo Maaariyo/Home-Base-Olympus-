@@ -27,7 +27,7 @@ const pct = async (page: Page, subject: string) => parseFloat(await page.locator
 
 test("every page renders without errors, in light and dark mode", async () => {
   for (const scheme of ["light", "dark"] as const) {
-    for (const path of ["/", "/tasks", "/calendar", "/attendance", "/timetable", "/settings", "/plan"]) {
+    for (const path of ["/", "/tasks", "/calendar", "/attendance", "/timetable", "/settings", "/plan", "/split"]) {
       const { page, errors } = await open(path, scheme);
       await page.waitForTimeout(200);
       assert.deepEqual(errors, [], `${scheme} ${path}`);
