@@ -7,5 +7,5 @@
 - Keep `lib/attendance.ts`, `lib/sessions.ts` and `lib/reminders.ts` pure, with integer maths for attendance. Every test in `lib/logic.test.ts` must pass.
 - Class sessions are derived from slots, never stored. Only marks are saved.
 - Schema changes go in `supabase/schema.sql` and must be safe to re-run.
-- Before committing: `npm test`, `npm run lint`, `npm run build`.
+- Before committing: `npm test`, `npm run lint`, `npm run build`, `npm run test:e2e`.
 - Ask before adding a dependency.

@@ -106,7 +106,7 @@ npm run lint
 
 `npm test` runs the acceptance tests in [`lib/logic.test.ts`](lib/logic.test.ts) (attendance maths, reminder timing, timetable rules).
 
-Browser tests in [`e2e/`](e2e) (29) click through the demo site and the account screens against a mocked Supabase. They need the `playwright` dev dependency, which is not added yet; once it is, run `npm run test:e2e`. [`SPEC.md`](SPEC.md) is the product spec; [`CLAUDE.md`](CLAUDE.md) holds the rules for AI coding sessions.
+Browser tests in [`e2e/`](e2e) (36) click through the demo site, the Split section and the account screens against a mocked Supabase, under the production security headers. The first time, download the browser with `npx playwright install chromium`; then run `npm run test:e2e`. CI runs them on every push. [`SPEC.md`](SPEC.md) is the product spec; [`CLAUDE.md`](CLAUDE.md) holds the rules for AI coding sessions.
 
 ## Limits to know
 

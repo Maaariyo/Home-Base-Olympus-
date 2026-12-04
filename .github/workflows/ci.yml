@@ -24,3 +24,7 @@ jobs:
       - run: npm test
       - run: npm run lint
       - run: npm run build
+      # Click-through tests in a real browser, under the production security headers (e2e/).
+      # The browser build matches the pinned playwright version in package.json.
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:e2e

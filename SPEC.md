@@ -34,7 +34,7 @@ Supersedes the Android build spec of 18 Nov 2026. Same features, delivered as a 
 - **Dark mode** follows the device setting. Attendance band colours stay fixed so green, amber and red always mean the same thing.
 - **Skip one date of a repeating event**: open the event from that date and tap "Skip this date".
 - **Links in task and event notes** open in a new tab.
-- **CI**: every push runs the tests, the typecheck and the build (`.github/workflows/ci.yml`).
+- **CI**: every push and pull request runs the tests, the typecheck, the build and the browser tests (`.github/workflows/ci.yml`).
 
 ## Accounts
 
@@ -141,7 +141,7 @@ A separate section (`/split`) for splitting costs with friends, built from Split
 
 ## Browser tests
 
-`e2e/` holds 36 click-through tests: every page in light and dark mode, tasks with Undo, marking, timetable and its import, settings, skipped event dates, note links, the what-if planner, grades, offline use, keyboard focus, backup import with damaged entries, and the account screens against a mocked Supabase (sign-in, closed sign-ups, password reset, forged and broken links, offline banner, calendar link, sign-out cleanup, reset links while signed in), a timetable change that must keep a cancellation, framing protection, and Split (balances, equal and exact splits, settle-up, delete and restore, removing someone who owes, new groups and invite links in the demo). They run with `npm run test:e2e` once the `playwright` dev dependency is approved and added; CI will then run them on every push.
+`e2e/` holds 36 click-through tests: every page in light and dark mode, tasks with Undo, marking, timetable and its import, settings, skipped event dates, note links, the what-if planner, grades, offline use, keyboard focus, backup import with damaged entries, and the account screens against a mocked Supabase (sign-in, closed sign-ups, password reset, forged and broken links, offline banner, calendar link, sign-out cleanup, reset links while signed in), a timetable change that must keep a cancellation, framing protection, and Split (balances, equal and exact splits, settle-up, delete and restore, removing someone who owes, new groups and invite links in the demo). They run with `npm run test:e2e` (Playwright, pinned to an exact version so the browser build is fixed) and in CI on every push and pull request.
 
 ## Out of scope
 
