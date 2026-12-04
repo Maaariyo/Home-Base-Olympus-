@@ -78,7 +78,7 @@ export function SettleSheet({
       title={payment ? "Edit payment" : "Settle up"}
       footer={
         <div className="flex gap-2">
-          {payment && (
+          {payment && !people.some((p) => p.left_at) && (
             <Button variant="danger" aria-label="Delete payment" onClick={() => void run((r) => r.deleteExpense(payment.id), "Payment deleted. Restore it from Activity.").then((ok) => ok && onClose())}>
               <Trash2 size={16} />
             </Button>

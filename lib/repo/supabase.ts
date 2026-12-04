@@ -1,7 +1,7 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { cleanSettings } from "../backup";
 import { today } from "../dates";
-import { lastCopy, repeatDates, type ExpenseInput, type GroupKind, type SplitData, type SplitExpense, type SplitGroup, type SplitMember, type SplitShare } from "../split";
+import { lastCopy, PENDING_JOIN, repeatDates, type ExpenseInput, type GroupKind, type SplitData, type SplitExpense, type SplitGroup, type SplitMember, type SplitShare } from "../split";
 import { NO_OWNER, type PlannedNotification } from "../reminders";
 import { TABLES, type Data, type Settings, type TableName, type Tables } from "../types";
 import { ConflictError, OfflineError, type AuthState, type NewRow, type Repo } from "./types";
@@ -138,7 +138,7 @@ export class SupabaseRepo implements Repo {
       /* sign out regardless */
     }
     // The offline copy is personal data: never leave it behind on a shared computer.
-    for (const k of Object.keys(localStorage)) if (k.startsWith(CACHE_PREFIX)) localStorage.removeItem(k);
+    for (const k of Object.keys(localStorage)) if (k.startsWith(CACHE_PREFIX) || k === PENDING_JOIN) localStorage.removeItem(k);
     // Signing out everywhere needs the server; offline, at least sign out on this device.
     const { error } = await this.sb.auth.signOut();
     if (error) await this.sb.auth.signOut({ scope: "local" });
@@ -274,7 +274,7 @@ export class SupabaseRepo implements Repo {
         expenses.filter((t) => t.repeat !== "NONE" && !t.repeat_of && !t.deleted_at && repeatDates(t.spent_on, t.repeat, today(), 1, lastCopy(expenses, t)).length).map((t) => t.group_id),
       );
       if (due.size) {
-        const made = await Promise.all([...due].map(async (id) => check(await this.sb.rpc("split_generate_repeats", { p_group: id })) as number));
+        const made = await Promise.all([...due].map(async (id) => ((await this.sb.rpc("split_generate_repeats", { p_group: id })).data as number | null) ?? 0));
         if (made.some((n) => n > 0)) [groups, members, expenses, shares] = await read();
       }
       const out: SplitData = { me, groups, members, expenses: expenses.map((e) => ({ ...e, amount: Number(e.amount) })), shares: shares.map((s) => ({ ...s, paid: Number(s.paid), owed: Number(s.owed), input: s.input === null ? null : Number(s.input) })) };

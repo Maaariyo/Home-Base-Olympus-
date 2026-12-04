@@ -30,6 +30,8 @@ test("amounts: typed text to whole paise", () => {
   assert.equal(toMinor("1000", "JPY"), 1000);
   assert.equal(toMinor("10.5", "JPY"), null);
   assert.equal(toMinor("99999999999"), null); // above the maximum
+  assert.equal(toMinor("1000000000"), 100_000_000_000); // ₹100 crore is the most one expense can be
+  assert.equal(toMinor("1000000000.01"), null);
 });
 
 test("splits always add up exactly; leftover paise go to the largest fractions", () => {
@@ -70,6 +72,8 @@ test("expense checks match the database's", () => {
   assert.match(checkExpense(input([share("a", 300, 300)], { is_payment: true }), all)!, /one person to another/);
   assert.equal(checkExpense(input([share("a", 300, 0), share("b", 0, 300)], { is_payment: true }), all), null);
   assert.match(checkExpense(input([share("a", 300, 300)], { description: "  " }), all)!, /description/);
+  assert.match(checkExpense(input([share("a", 300, 300)], { spent_on: "0001-01-01" }), all)!, /between 2000 and 2100/);
+  assert.match(checkExpense(input([share("a", 300, 300)], { spent_on: "" }), all)!, /between 2000 and 2100/);
 });
 
 const row = { created_at: "2026-12-01T10:00:00Z", updated_at: "2026-12-01T10:00:00Z", created_by: "u1", updated_by: null, deleted_at: null, deleted_by: null };

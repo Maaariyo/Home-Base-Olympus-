@@ -312,9 +312,11 @@ create table if not exists public.split_members (
   invite_token uuid unique default gen_random_uuid(),
   left_at timestamptz,
   created_at timestamptz not null default now(),
-  updated_at timestamptz not null default now(),
-  unique (group_id, user_id)
+  updated_at timestamptz not null default now()
 );
+-- One current place per account per group; a past place (left_at set) does not block joining again.
+alter table public.split_members drop constraint if exists split_members_group_id_user_id_key;
+create unique index if not exists split_members_one_current on public.split_members (group_id, user_id) where left_at is null;
 
 -- Amounts are whole minor units (paise). A payment (settle-up) is an expense with is_payment.
 create table if not exists public.split_expenses (
@@ -323,7 +325,7 @@ create table if not exists public.split_expenses (
   description text not null check (char_length(description) between 1 and 120),
   category text not null default 'General' check (char_length(category) between 1 and 40),
   spent_on date not null,
-  amount bigint not null check (amount > 0 and amount <= 1000000000000),
+  amount bigint not null check (amount > 0 and amount <= 100000000000),
   is_payment boolean not null default false,
   split_mode text not null default 'EQUAL' check (split_mode in ('EQUAL', 'EXACT', 'PERCENT', 'SHARES')),
   notes text not null default '' check (char_length(notes) <= 1000),
@@ -347,6 +349,10 @@ create table if not exists public.split_shares (
   input numeric check (input is null or (input >= 0 and input <= 1000000)),
   primary key (expense_id, member_id)
 );
+alter table public.split_expenses drop constraint if exists split_expenses_amount_check;
+alter table public.split_expenses add constraint split_expenses_amount_check check (amount > 0 and amount <= 100000000000) not valid;
+alter table public.split_expenses drop constraint if exists split_expenses_date;
+alter table public.split_expenses add constraint split_expenses_date check (spent_on between '2000-01-01' and '2100-12-31') not valid;
 create index if not exists split_members_user on public.split_members (user_id) where left_at is null;
 create index if not exists split_expenses_group on public.split_expenses (group_id);
 create index if not exists split_shares_member on public.split_shares (member_id);
@@ -373,6 +379,12 @@ begin
   end loop;
   alter table public.split_shares enable row level security;
 end $$;
+create or replace function public.split_drop_group(gid uuid) returns void
+language sql security definer set search_path = public, pg_temp as $$
+  delete from public.split_expenses where group_id = gid;
+  delete from public.split_groups where id = gid;
+$$;
+
 -- Read-only for members; there are no insert, update or delete policies, so direct writes are refused.
 drop policy if exists members_read on public.split_groups;
 create policy members_read on public.split_groups for select to authenticated using (public.split_is_member(id));
@@ -399,7 +411,7 @@ begin
   if (select count(*) from split_members where user_id = uid and left_at is null) >= 100 then
     raise exception 'You are in too many groups' using errcode = 'check_violation';
   end if;
-  if coalesce(array_length(p_people, 1), 0) > 49 then raise exception 'A group can have up to 50 people' using errcode = 'check_violation'; end if;
+  if coalesce(cardinality(p_people), 0) > 49 then raise exception 'A group can have up to 50 people' using errcode = 'check_violation'; end if;
   insert into split_groups (created_by, name, kind, currency) values (uid, trim(p_name), p_kind, p_currency) returning id into gid;
   insert into split_members (group_id, user_id, name, invite_token) values (gid, uid, trim(p_my_name), null);
   foreach n in array coalesce(p_people, '{}') loop
@@ -431,7 +443,8 @@ create or replace function public.split_rename_member(p_member uuid, p_name text
 returns void language plpgsql security definer set search_path = public, pg_temp as $$
 begin
   perform split_require_member((select group_id from split_members where id = p_member));
-  update split_members set name = trim(p_name) where id = p_member;
+  update split_members set name = trim(p_name) where id = p_member and left_at is null and (user_id is null or user_id = auth.uid());
+  if not found then raise exception 'People who have joined choose their own name.' using errcode = '42501'; end if;
 end $$;
 
 -- A fresh invite link for someone who has not joined yet (the old link stops working).
@@ -446,8 +459,9 @@ begin
   return tok;
 end $$;
 
--- Removing someone (or leaving) needs a zero balance and no repeating expense that includes them. A person
--- with history stays as "left" so past expenses keep their name; one without history is deleted.
+-- Removing someone (or leaving) needs a zero balance and no repeating expense that includes them. Others can
+-- remove only people who have not joined; someone who joined leaves by themselves, so nobody loses access to
+-- a group they are in. A person with history stays as "left" so past expenses keep their name.
 create or replace function public.split_remove_member(p_member uuid)
 returns void language plpgsql security definer set search_path = public, pg_temp as $$
 declare m split_members;
@@ -455,6 +469,9 @@ begin
   select * into m from split_members where id = p_member and left_at is null for update;
   if not found then raise exception 'Not found' using errcode = 'no_data_found'; end if;
   perform split_require_member(m.group_id);
+  if m.user_id is not null and m.user_id <> auth.uid() then
+    raise exception '% has joined this group, so only they can leave it.', m.name using errcode = '42501';
+  end if;
   if split_member_balance(p_member) <> 0 then
     raise exception '% still has a balance in this group. Settle up first.', m.name using errcode = 'check_violation';
   end if;
@@ -469,7 +486,7 @@ begin
   end if;
   -- Nobody with an account left: nobody can see the group any more, so remove it.
   if not exists (select 1 from split_members where group_id = m.group_id and user_id is not null and left_at is null) then
-    delete from split_groups where id = m.group_id;
+    perform split_drop_group(m.group_id);
   end if;
 end $$;
 
@@ -524,6 +541,8 @@ begin
   if pay and (payers <> 1 or owers <> 1 or exists (select 1 from jsonb_array_elements(p_shares) x where (x->>'paid')::bigint > 0 and (x->>'owed')::bigint > 0)) then
     raise exception 'A payment goes from one person to another' using errcode = 'check_violation';
   end if;
+  -- Lock the people named, so nobody can be removed halfway through this save.
+  perform 1 from split_members where id in (select (x->>'member_id')::uuid from jsonb_array_elements(p_shares) x) for share;
   -- Everyone must be in this group now, or already have been part of this expense (someone who left).
   if exists (select 1 from jsonb_array_elements(p_shares) x where not exists (
       select 1 from split_members m where m.id = (x->>'member_id')::uuid and m.group_id = g
@@ -538,9 +557,18 @@ begin
     if p_seen is null or old.updated_at <> p_seen then
       raise exception 'This changed on another device. The latest version is loaded; please try again.' using errcode = '40001';
     end if;
+    -- Someone who left cannot settle up any more, so their part stays exactly as it was and nothing repeats.
+    if exists (select 1 from split_shares s join split_members m on m.id = s.member_id
+               where s.expense_id = e_id and m.left_at is not null
+                 and not exists (select 1 from jsonb_array_elements(p_shares) x
+                                 where (x->>'member_id')::uuid = s.member_id and (x->>'paid')::bigint = s.paid and (x->>'owed')::bigint = s.owed))
+       or (coalesce(p_expense->>'repeat', 'NONE') <> 'NONE'
+           and exists (select 1 from split_shares s join split_members m on m.id = s.member_id where s.expense_id = e_id and m.left_at is not null)) then
+      raise exception 'Someone in this expense has left the group, so their part cannot change.' using errcode = 'check_violation';
+    end if;
     update split_expenses set description = trim(p_expense->>'description'), category = p_expense->>'category',
       spent_on = (p_expense->>'spent_on')::date, amount = amt, is_payment = pay, split_mode = p_expense->>'split_mode',
-      notes = coalesce(p_expense->>'notes', ''), repeat = coalesce(p_expense->>'repeat', 'NONE'), updated_by = uid
+      notes = coalesce(p_expense->>'notes', ''), repeat = case when old.repeat_of is null then coalesce(p_expense->>'repeat', 'NONE') else 'NONE' end, updated_by = uid
     where id = e_id;
     delete from split_shares where expense_id = e_id;
   else
@@ -562,6 +590,9 @@ create or replace function public.split_delete_expense(p_id uuid)
 returns void language plpgsql security definer set search_path = public, pg_temp as $$
 begin
   perform split_require_member((select group_id from split_expenses where id = p_id));
+  if exists (select 1 from split_shares s join split_members m on m.id = s.member_id where s.expense_id = p_id and m.left_at is not null) then
+    raise exception 'Someone in this expense has left the group, so it cannot be deleted.' using errcode = 'check_violation';
+  end if;
   update split_expenses set deleted_at = now(), deleted_by = auth.uid(), updated_by = auth.uid() where id = p_id and deleted_at is null;
 end $$;
 
@@ -575,7 +606,8 @@ begin
   update split_expenses set deleted_at = null, deleted_by = null, updated_by = auth.uid() where id = p_id and deleted_at is not null;
 end $$;
 
--- Only the person who created the group, and only once everyone is settled (or nobody else has joined).
+-- Only the person who created the group, and only once nobody else who joined is still in it (each of them
+-- left at a zero balance), so nobody's records disappear without their say.
 create or replace function public.split_delete_group(p_group uuid)
 returns void language plpgsql security definer set search_path = public, pg_temp as $$
 begin
@@ -583,31 +615,40 @@ begin
   if (select created_by from split_groups where id = p_group) is distinct from auth.uid() then
     raise exception 'Only the person who created the group can delete it.' using errcode = '42501';
   end if;
-  if exists (select 1 from split_members m where m.group_id = p_group and split_member_balance(m.id) <> 0)
-     and exists (select 1 from split_members m where m.group_id = p_group and m.user_id is not null and m.user_id <> auth.uid() and m.left_at is null) then
-    raise exception 'Settle up first: others in this group still have balances.' using errcode = 'check_violation';
+  if exists (select 1 from split_members m where m.group_id = p_group and m.user_id is not null and m.user_id <> auth.uid() and m.left_at is null) then
+    raise exception 'Others have joined this group. It can be deleted once they have left; you can leave it yourself.' using errcode = 'check_violation';
   end if;
-  delete from split_groups where id = p_group;
+  perform split_drop_group(p_group);
 end $$;
 
 -- Creates the copies of repeating expenses that are due (up to 60 per expense per call). Safe to run from
 -- several devices at once: a copy is unique per original and date.
 create or replace function public.split_generate_repeats(p_group uuid)
 returns int language plpgsql security definer set search_path = public, pg_temp as $$
-declare t split_expenses; d date; new_id uuid; made int := 0; k int; last_copy date; batch int;
+declare t split_expenses; d date; new_id uuid; made int := 0; k int; k0 int; last_copy date; batch int;
+  room int := 10000 - (select count(*) from split_expenses where group_id = p_group);
 begin
   perform split_require_member(p_group);
-  for t in select * from split_expenses where group_id = p_group and repeat <> 'NONE' and repeat_of is null and deleted_at is null loop
+  for t in select * from split_expenses e where group_id = p_group and repeat <> 'NONE' and repeat_of is null and deleted_at is null
+      and not exists (select 1 from split_shares s join split_members m on m.id = s.member_id where s.expense_id = e.id and m.left_at is not null)
+      order by spent_on loop
+    exit when made >= least(room, 200);
     -- Carry on after the latest copy (deleted copies count, so they are not made again); at most 60 per call.
     last_copy := coalesce((select max(spent_on) from split_expenses where repeat_of = t.id), t.spent_on);
     batch := 0;
-    for k in 1..100000 loop
+    -- How many periods the latest copy is past the first date, so the loop starts there instead of counting up.
+    k0 := greatest(0, case t.repeat
+      when 'WEEKLY' then (last_copy - t.spent_on) / 7
+      when 'FORTNIGHTLY' then (last_copy - t.spent_on) / 14
+      when 'MONTHLY' then (extract(year from last_copy) * 12 + extract(month from last_copy) - extract(year from t.spent_on) * 12 - extract(month from t.spent_on))::int
+      else (extract(year from last_copy) - extract(year from t.spent_on))::int end);
+    for k in k0 + 1 .. k0 + 10000 loop
       d := case t.repeat
         when 'WEEKLY' then t.spent_on + 7 * k
         when 'FORTNIGHTLY' then t.spent_on + 14 * k
         when 'MONTHLY' then (t.spent_on + make_interval(months => k))::date
         else (t.spent_on + make_interval(years => k))::date end;
-      exit when d > current_date or batch >= 60;
+      exit when d > current_date or batch >= 60 or made >= least(room, 200);
       continue when d <= last_copy;
       new_id := null;
       insert into split_expenses (group_id, description, category, spent_on, amount, is_payment, split_mode, notes, repeat, repeat_of, created_by, updated_by)
@@ -628,7 +669,7 @@ do $$
 declare f text;
 begin
   foreach f in array array[
-    'split_is_member(uuid)', 'split_member_balance(uuid)', 'split_require_member(uuid)',
+    'split_is_member(uuid)', 'split_member_balance(uuid)', 'split_require_member(uuid)', 'split_drop_group(uuid)',
     'split_create_group(text, text, text, text, text[])', 'split_update_group(uuid, text, text, boolean)',
     'split_add_member(uuid, text)', 'split_rename_member(uuid, text)', 'split_reset_invite(uuid)', 'split_remove_member(uuid)',
     'split_invite_info(uuid)', 'split_join(uuid)', 'split_save_expense(jsonb, jsonb, timestamptz)',
@@ -637,7 +678,7 @@ begin
     execute format('revoke all on function public.%s from public', f);
     if exists (select 1 from pg_roles where rolname = 'anon') then execute format('revoke all on function public.%s from anon', f); end if;
     if exists (select 1 from pg_roles where rolname = 'authenticated') then
-      if f in ('split_member_balance(uuid)', 'split_require_member(uuid)') then
+      if f in ('split_member_balance(uuid)', 'split_require_member(uuid)', 'split_drop_group(uuid)') then
         execute format('revoke all on function public.%s from authenticated', f);
       else
         execute format('grant execute on function public.%s to authenticated', f);

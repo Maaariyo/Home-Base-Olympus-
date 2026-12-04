@@ -156,14 +156,16 @@ test("calendar feed: Settings creates a private link with Google and iPhone inst
   await page.context().close();
 });
 
-test("signing out removes the offline copy from the device", async () => {
+test("signing out removes the offline copy and any pending group invite from the device", async () => {
   const { page } = await open();
   await signIn(page);
   await page.waitForFunction(() => Object.keys(localStorage).some((k) => k.startsWith("home-base-cache:")));
   await page.goto(`${site.url}/settings`);
+  // An invite saved on a shared computer must not carry over to the next person who signs in.
+  await page.evaluate(() => localStorage.setItem("home-base-pending-join", "00000000-0000-0000-0000-000000000000"));
   await page.getByRole("button", { name: "Sign out" }).click();
   await page.getByRole("button", { name: "Sign in" }).waitFor();
-  assert.equal(await page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith("home-base-cache:")).length), 0);
+  assert.equal(await page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith("home-base-cache:") || k === "home-base-pending-join").length), 0);
   await page.context().close();
 });
 

@@ -63,6 +63,7 @@ export function namer(data: SplitData, group: SplitGroup) {
 
 /** Name for a user id (who added or changed something). */
 export function userNamer(data: SplitData, group: SplitGroup) {
-  const byUser = new Map(data.members.filter((m) => m.group_id === group.id && m.user_id).map((m) => [m.user_id!, m.name]));
+  const rows = data.members.filter((m) => m.group_id === group.id && m.user_id).sort((a, b) => Number(!a.left_at) - Number(!b.left_at));
+  const byUser = new Map(rows.map((m) => [m.user_id!, m.name])); // current place last, so it wins
   return (userId: string | null) => (userId && userId === data.me ? "You" : (userId && byUser.get(userId)) || "Someone");
 }

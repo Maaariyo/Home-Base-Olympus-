@@ -91,7 +91,8 @@ export const PENDING_JOIN = "home-base-pending-join";
 
 export const CURRENCIES = ["INR", "USD", "EUR", "GBP", "AED", "SGD", "AUD", "CAD", "JPY"];
 export const CATEGORIES = ["General", "Food", "Groceries", "Travel", "Stay", "Transport", "Rent", "Utilities", "Entertainment", "Shopping", "Other"];
-export const MAX_AMOUNT = 1_000_000_000_000; // 10 billion in major units: far above any real expense
+// 1 billion in major units (100 crore). Low enough that a group's 10,000 expenses still add up exactly in JavaScript.
+export const MAX_AMOUNT = 100_000_000_000;
 /** Currencies without a minor unit. */
 const WHOLE = new Set(["JPY"]);
 export const minorDigits = (currency: string) => (WHOLE.has(currency) ? 0 : 2);
@@ -151,6 +152,7 @@ export function checkExpense(e: ExpenseInput, allowed: Set<string>): string | nu
   const desc = e.description.trim();
   if (!desc || desc.length > 120) return "Add a description (up to 120 characters).";
   if (!Number.isInteger(e.amount) || e.amount <= 0 || e.amount > MAX_AMOUNT) return "Enter an amount.";
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(e.spent_on) || e.spent_on < "2000-01-01" || e.spent_on > "2100-12-31") return "Choose a date between 2000 and 2100.";
   if (!e.shares.length) return "Choose who paid and who it's for.";
   if (new Set(e.shares.map((s) => s.member_id)).size !== e.shares.length) return "Each person can appear once.";
   if (e.shares.some((s) => !allowed.has(s.member_id))) return "Someone in this expense is not in the group.";

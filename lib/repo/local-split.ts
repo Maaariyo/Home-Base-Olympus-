@@ -43,6 +43,10 @@ const member = (group_id: string, name: string, user_id: string | null = null): 
 });
 
 const balanceOf = (d: SplitData, memberId: string) => netBalances(d.expenses, d.shares).get(memberId) ?? 0;
+const leftIn = (d: SplitData, expenseId: string) => {
+  const left = new Set(d.members.filter((m) => m.left_at).map((m) => m.id));
+  return d.shares.filter((s) => s.expense_id === expenseId && left.has(s.member_id));
+};
 
 function requireGroup(d: SplitData, id: string | undefined) {
   const g = d.groups.find((x) => x.id === id);
@@ -54,7 +58,7 @@ export const localSplit = {
   async load(): Promise<SplitData> {
     const d = read();
     // Repeat copies that are due, once each (as split_generate_repeats does).
-    for (const t of d.expenses.filter((e) => e.repeat !== "NONE" && !e.repeat_of && !e.deleted_at)) {
+    for (const t of d.expenses.filter((e) => e.repeat !== "NONE" && !e.repeat_of && !e.deleted_at && !leftIn(d, e.id).length)) {
       for (const date of repeatDates(t.spent_on, t.repeat, today(), 60, lastCopy(d.expenses, t))) {
         const id = crypto.randomUUID();
         d.expenses.push({ ...t, id, spent_on: date, repeat: "NONE", repeat_of: t.id, created_at: nowIso(), updated_at: nowIso() });
@@ -90,7 +94,8 @@ export const localSplit = {
 
   async renameMember(memberId: string, name: string) {
     const d = read();
-    const m = d.members.find((x) => x.id === memberId) ?? fail("Not found");
+    const m = d.members.find((x) => x.id === memberId && !x.left_at) ?? fail("Not found");
+    if (m!.user_id && m!.user_id !== ME) fail("People who have joined choose their own name.");
     Object.assign(m!, { name: name.trim(), updated_at: nowIso() });
     write(d);
   },
@@ -105,6 +110,7 @@ export const localSplit = {
   async removeMember(memberId: string) {
     const d = read();
     const m = d.members.find((x) => x.id === memberId && !x.left_at) ?? fail("Not found");
+    if (m!.user_id && m!.user_id !== ME) fail(`${m!.name} has joined this group, so only they can leave it.`);
     if (balanceOf(d, m!.id)) fail(`${m!.name} still has a balance in this group. Settle up first.`);
     const repeating = new Set(d.expenses.filter((e) => e.repeat !== "NONE" && !e.deleted_at).map((e) => e.id));
     if (d.shares.some((s) => s.member_id === m!.id && repeating.has(s.expense_id))) fail(`${m!.name} is part of a repeating expense. Stop it repeating first.`);
@@ -132,8 +138,13 @@ export const localSplit = {
     if (problem) fail(problem);
     const { shares, ...fields } = e;
     if (old) {
+      if (old.group_id !== e.group_id) fail("Not found");
       if (old.deleted_at) fail("This expense was deleted.");
       if (old.updated_at !== seen) throw new ConflictError();
+      const frozen = leftIn(d, e.id);
+      if (frozen.length && (e.repeat !== "NONE" || frozen.some((f) => !shares.some((s) => s.member_id === f.member_id && s.paid === f.paid && s.owed === f.owed))))
+        fail("Someone in this expense has left the group, so their part cannot change.");
+      if (old.repeat_of) fields.repeat = "NONE";
       Object.assign(old, { ...fields, description: e.description.trim(), updated_by: ME, updated_at: nowIso() });
       d.shares = d.shares.filter((s) => s.expense_id !== e.id);
     } else {
@@ -147,6 +158,7 @@ export const localSplit = {
   async deleteExpense(id: string) {
     const d = read();
     const e = d.expenses.find((x) => x.id === id && !x.deleted_at) ?? fail("Not found");
+    if (leftIn(d, id).length) fail("Someone in this expense has left the group, so it cannot be deleted.");
     Object.assign(e!, { deleted_at: nowIso(), deleted_by: ME, updated_by: ME, updated_at: nowIso() });
     write(d);
   },

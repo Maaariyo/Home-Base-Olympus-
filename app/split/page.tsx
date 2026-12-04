@@ -99,8 +99,8 @@ function JoinCard({ token, store }: { token: string; store: ReturnType<typeof us
       id = await r.joinGroup(token);
     }, "You joined the group");
     setJoining(false);
+    forget();
     if (ok) {
-      forget();
       router.replace(`/split?g=${id}`); // also takes the token out of the address bar
     }
   };

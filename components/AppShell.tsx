@@ -32,8 +32,12 @@ export function AppShell({ children }: { children: ReactNode }) {
   useEffect(() => {
     try {
       const token = new URLSearchParams(location.search).get("join");
-      if (pathname === "/split" && token) localStorage.setItem(PENDING_JOIN, token);
-      else if (auth?.kind === "signed-in" && localStorage.getItem(PENDING_JOIN)) router.replace(`/split?join=${encodeURIComponent(localStorage.getItem(PENDING_JOIN)!)}`);
+      const saved = localStorage.getItem(PENDING_JOIN);
+      if (auth?.kind === "signed-out" && pathname === "/split" && token) localStorage.setItem(PENDING_JOIN, token);
+      else if (auth?.kind === "signed-in" && saved) {
+        localStorage.removeItem(PENDING_JOIN); // used once: leaving the card does not bring the person back to it
+        if (!(pathname === "/split" && token)) router.replace(`/split?join=${encodeURIComponent(saved)}`);
+      }
     } catch {
       /* storage blocked: the link still works if opened again */
     }

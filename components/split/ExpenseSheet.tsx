@@ -46,6 +46,8 @@ export function ExpenseSheet({ store, group, expense, onClose }: { store: SplitS
   // Everyone still in the group, plus anyone who has left but is already part of this expense.
   const people = data.members.filter((m) => m.group_id === group.id && (!m.left_at || old.some((s) => s.member_id === m.id)));
   const me = meIn(data, group);
+  // Someone who left cannot settle up, so their part of an old expense is fixed and it cannot be deleted.
+  const left = data.members.filter((m) => m.left_at && old.some((s) => s.member_id === m.id));
   const fmtIn = (minor: number) => minorToInput(minor, cur);
 
   const [description, setDescription] = useState(expense?.description ?? "");
@@ -145,7 +147,7 @@ export function ExpenseSheet({ store, group, expense, onClose }: { store: SplitS
       title={expense ? "Edit expense" : "Add expense"}
       footer={
         <div className="flex gap-2">
-          {expense && (
+          {expense && !left.length && (
             <Button variant="danger" aria-label="Delete expense" onClick={() => void run((r) => r.deleteExpense(expense.id), "Expense deleted. Restore it from Activity.").then((ok) => ok && onClose())}>
               <Trash2 size={16} />
             </Button>
@@ -248,7 +250,7 @@ export function ExpenseSheet({ store, group, expense, onClose }: { store: SplitS
           {problem && amountText && <p className="mt-2 text-sm font-semibold text-danger" role="status">{problem}</p>}
         </div>
 
-        {!expense?.repeat_of && (
+        {!expense?.repeat_of && !left.length && (
           <Field label="Repeat" hint={repeat !== "NONE" ? "A copy is added on each date when anyone in the group opens it." : undefined}>
             <select value={repeat} onChange={(e) => setRepeat(e.target.value as SplitRepeat)} className={inputClass}>
               {REPEATS.map((r) => (
@@ -262,6 +264,11 @@ export function ExpenseSheet({ store, group, expense, onClose }: { store: SplitS
         <Field label="Notes">
           <textarea value={notes} maxLength={1000} onChange={(e) => setNotes(e.target.value)} rows={2} className={inputClass} />
         </Field>
+        {left.length > 0 && (
+          <p className="rounded-xl bg-warn-bg px-3 py-2 text-sm text-warn">
+            {left.map((m) => m.name).join(", ")} left the group, so their part stays as it is and this expense cannot be deleted.
+          </p>
+        )}
         {expense && <p className="text-xs text-muted">Changes are visible to everyone in {group.name}.</p>}
       </div>
     </Sheet>

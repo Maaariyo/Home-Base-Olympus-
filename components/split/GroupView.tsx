@@ -279,7 +279,8 @@ function People({ store, group, onOpen }: { store: SplitStore; group: SplitGroup
                   <span className="block truncate font-bold">{m.id === me?.id ? `${m.name} (you)` : m.name}</span>
                   <span className="block text-xs text-muted">{m.user_id ? "Joined" : "Not joined yet: you can still add expenses for them"}</span>
                 </span>
-                {me && (
+                {/* People who joined choose their own name and leave by themselves. */}
+                {me && (!m.user_id || m.id === me.id) && (
                   <>
                     <IconButton label={`Rename ${m.name}`} onClick={() => onOpen({ kind: "name", member: m })}>
                       <Pencil size={16} />
@@ -444,7 +445,7 @@ function GroupSheet({ store, group, onClose }: { store: SplitStore; group: Split
           </div>
         </div>
         <p className="text-xs text-muted">
-          Currency: {group.currency}.{creator ? " Only the creator can delete the group, and only once everyone is settled up or nobody else has joined." : ""}
+          Currency: {group.currency}.{creator ? " You can delete the group once everyone else who joined has left it (each leaves at a zero balance)." : ""}
         </p>
       </div>
     </Sheet>
