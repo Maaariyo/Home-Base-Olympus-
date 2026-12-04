@@ -1,6 +1,7 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { cleanSettings } from "../backup";
-import type { ExpenseInput, GroupKind, SplitData, SplitExpense, SplitGroup, SplitMember, SplitShare } from "../split";
+import { today } from "../dates";
+import { lastCopy, repeatDates, type ExpenseInput, type GroupKind, type SplitData, type SplitExpense, type SplitGroup, type SplitMember, type SplitShare } from "../split";
 import { NO_OWNER, type PlannedNotification } from "../reminders";
 import { TABLES, type Data, type Settings, type TableName, type Tables } from "../types";
 import { ConflictError, OfflineError, type AuthState, type NewRow, type Repo } from "./types";
@@ -259,14 +260,23 @@ export class SupabaseRepo implements Repo {
     const me = await this.userId();
     const key = `${CACHE_PREFIX}split:${me}`;
     try {
-      const groups = await this.all<SplitGroup>("split_groups");
-      // Any member's visit creates repeat copies that are due (idempotent on the server).
-      for (const g of groups) check(await this.sb.rpc("split_generate_repeats", { p_group: g.id }));
-      const [members, expenses, shares] = await Promise.all([
-        this.all<SplitMember>("split_members"),
-        this.all<SplitExpense>("split_expenses"),
-        this.all<SplitShare>("split_shares", "*", ["expense_id", "member_id"]),
-      ]);
+      const read = () =>
+        Promise.all([
+          this.all<SplitGroup>("split_groups"),
+          this.all<SplitMember>("split_members"),
+          this.all<SplitExpense>("split_expenses"),
+          this.all<SplitShare>("split_shares", "*", ["expense_id", "member_id"]),
+        ]);
+      let [groups, members, expenses, shares] = await read();
+      // Any member's visit makes repeat copies that are due. Ask only for groups that have one
+      // (usually none), then read again. The server decides by its own date and skips what exists.
+      const due = new Set(
+        expenses.filter((t) => t.repeat !== "NONE" && !t.repeat_of && !t.deleted_at && repeatDates(t.spent_on, t.repeat, today(), 1, lastCopy(expenses, t)).length).map((t) => t.group_id),
+      );
+      if (due.size) {
+        const made = await Promise.all([...due].map(async (id) => check(await this.sb.rpc("split_generate_repeats", { p_group: id })) as number));
+        if (made.some((n) => n > 0)) [groups, members, expenses, shares] = await read();
+      }
       const out: SplitData = { me, groups, members, expenses: expenses.map((e) => ({ ...e, amount: Number(e.amount) })), shares: shares.map((s) => ({ ...s, paid: Number(s.paid), owed: Number(s.owed), input: s.input === null ? null : Number(s.input) })) };
       try {
         localStorage.setItem(key, JSON.stringify({ at: new Date().toISOString(), data: out }));

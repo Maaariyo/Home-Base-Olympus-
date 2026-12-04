@@ -5,6 +5,7 @@ import {
   activity,
   checkExpense,
   groupCsv,
+  lastCopy,
   netBalances,
   originalDebts,
   percentWeights,
@@ -127,7 +128,15 @@ test("repeating expenses: monthly clamps to the month's last day; yearly from 29
   assert.deepEqual(repeatDates("2026-12-01", "FORTNIGHTLY", "2026-12-31"), ["2026-12-15", "2026-12-29"]);
   assert.deepEqual(repeatDates("2024-02-29", "YEARLY", "2026-12-31"), ["2025-02-28", "2026-02-28"]);
   assert.deepEqual(repeatDates("2026-12-01", "NONE", "2027-12-01"), []);
-  assert.equal(repeatDates("2020-01-01", "WEEKLY", "2030-01-01").length, 60); // capped
+  assert.equal(repeatDates("2020-01-01", "WEEKLY", "2030-01-01").length, 60); // at most 60 per run
+  // The next run carries on after the latest copy, so a weekly bill keeps going past 60 weeks.
+  const next = repeatDates("2020-01-01", "WEEKLY", "2030-01-01", 60, "2021-02-24");
+  assert.deepEqual([next[0], next.length], ["2021-03-03", 60]);
+  // Clamping still counts from the first date: after 30 Apr comes 31 May, not 30 May.
+  assert.deepEqual(repeatDates("2026-01-31", "MONTHLY", "2026-06-30", 60, "2026-04-30"), ["2026-05-31", "2026-06-30"]);
+  const t = expense("t", 100, { repeat: "WEEKLY" });
+  assert.equal(lastCopy([t, expense("c1", 100, { repeat_of: "t", spent_on: "2026-12-15" }), expense("c2", 100, { repeat_of: "t", spent_on: "2026-12-08", deleted_at: "x" })], t), "2026-12-15");
+  assert.equal(lastCopy([t], t), t.spent_on);
 });
 
 test("activity lists additions, edits and deletions, newest first", () => {

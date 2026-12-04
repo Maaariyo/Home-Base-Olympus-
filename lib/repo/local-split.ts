@@ -1,7 +1,7 @@
 // Demo mode for Split: the same rules as the database functions in schema.sql, kept in localStorage.
 // There are no other accounts in demo mode, so invite links cannot be used here.
 import { addDays, today } from "../dates";
-import { checkExpense, netBalances, repeatDates, splitEqual, type ExpenseInput, type GroupKind, type SplitData, type SplitExpense, type SplitGroup, type SplitMember } from "../split";
+import { checkExpense, lastCopy, netBalances, repeatDates, splitEqual, type ExpenseInput, type GroupKind, type SplitData, type SplitExpense, type SplitGroup, type SplitMember } from "../split";
 import { ConflictError } from "./types";
 
 const KEY = "home-base-demo-split-v1";
@@ -55,8 +55,7 @@ export const localSplit = {
     const d = read();
     // Repeat copies that are due, once each (as split_generate_repeats does).
     for (const t of d.expenses.filter((e) => e.repeat !== "NONE" && !e.repeat_of && !e.deleted_at)) {
-      for (const date of repeatDates(t.spent_on, t.repeat, today())) {
-        if (d.expenses.some((e) => e.repeat_of === t.id && e.spent_on === date)) continue;
+      for (const date of repeatDates(t.spent_on, t.repeat, today(), 60, lastCopy(d.expenses, t))) {
         const id = crypto.randomUUID();
         d.expenses.push({ ...t, id, spent_on: date, repeat: "NONE", repeat_of: t.id, created_at: nowIso(), updated_at: nowIso() });
         d.shares.push(...d.shares.filter((s) => s.expense_id === t.id).map((s) => ({ ...s, expense_id: id })));

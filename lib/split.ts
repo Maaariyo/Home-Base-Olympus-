@@ -228,8 +228,15 @@ export function originalDebts(expenses: SplitExpense[], shares: SplitShare[]): D
     .sort((x, y) => y.amount - x.amount);
 }
 
-/** Dates after `start` (exclusive) up to `until` for a repeating expense; months clamp to their last day. */
-export function repeatDates(start: string, repeat: SplitRepeat, until: string, max = 60): string[] {
+/** Date of the latest copy of a repeating expense (deleted ones count), or its own date. */
+export const lastCopy = (expenses: SplitExpense[], t: SplitExpense) =>
+  expenses.reduce((max, e) => (e.repeat_of === t.id && e.spent_on > max ? e.spent_on : max), t.spent_on);
+
+/**
+ * Dates of a repeating expense after `after` (default: its own date) up to `until`, at most `max` per call.
+ * Counted from `start`, so months still clamp to their last day (31 Jan -> 28 Feb -> 31 Mar).
+ */
+export function repeatDates(start: string, repeat: SplitRepeat, until: string, max = 60, after = start): string[] {
   if (repeat === "NONE") return [];
   const [y, m, d] = start.split("-").map(Number);
   const out: string[] = [];
@@ -243,7 +250,7 @@ export function repeatDates(start: string, repeat: SplitRepeat, until: string, m
     }
     const iso = date.toISOString().slice(0, 10);
     if (iso > until) break;
-    out.push(iso);
+    if (iso > after) out.push(iso);
   }
   return out;
 }

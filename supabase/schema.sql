@@ -594,17 +594,21 @@ end $$;
 -- several devices at once: a copy is unique per original and date.
 create or replace function public.split_generate_repeats(p_group uuid)
 returns int language plpgsql security definer set search_path = public, pg_temp as $$
-declare t split_expenses; d date; new_id uuid; made int := 0; k int;
+declare t split_expenses; d date; new_id uuid; made int := 0; k int; last_copy date; batch int;
 begin
   perform split_require_member(p_group);
   for t in select * from split_expenses where group_id = p_group and repeat <> 'NONE' and repeat_of is null and deleted_at is null loop
-    for k in 1..60 loop
+    -- Carry on after the latest copy (deleted copies count, so they are not made again); at most 60 per call.
+    last_copy := coalesce((select max(spent_on) from split_expenses where repeat_of = t.id), t.spent_on);
+    batch := 0;
+    for k in 1..100000 loop
       d := case t.repeat
         when 'WEEKLY' then t.spent_on + 7 * k
         when 'FORTNIGHTLY' then t.spent_on + 14 * k
         when 'MONTHLY' then (t.spent_on + make_interval(months => k))::date
         else (t.spent_on + make_interval(years => k))::date end;
-      exit when d > current_date;
+      exit when d > current_date or batch >= 60;
+      continue when d <= last_copy;
       new_id := null;
       insert into split_expenses (group_id, description, category, spent_on, amount, is_payment, split_mode, notes, repeat, repeat_of, created_by, updated_by)
       values (t.group_id, t.description, t.category, d, t.amount, t.is_payment, t.split_mode, t.notes, 'NONE', t.id, t.created_by, t.created_by)
@@ -612,6 +616,7 @@ begin
       if new_id is not null then
         insert into split_shares (expense_id, member_id, paid, owed, input) select new_id, member_id, paid, owed, input from split_shares where expense_id = t.id;
         made := made + 1;
+        batch := batch + 1;
       end if;
     end loop;
   end loop;
