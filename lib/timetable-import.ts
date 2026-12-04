@@ -35,8 +35,9 @@ const KIND_LABELS: Record<SlotKind, string> = { LECTURE: "Lecture", TUTORIAL: "T
  * prefixes it with ' (spreadsheets hide it) and the import removes it again.
  */
 const FORMULA = /^[=+\-@]/;
-const csvCell = (v: string) => {
-  const s = FORMULA.test(v) ? `'${v}` : v;
+export const csvCell = (v: string) => {
+  // A plain number such as -150.00 is safe (and must stay a number so sums work).
+  const s = FORMULA.test(v) && !/^[+-]?\d+(\.\d+)?$/.test(v) ? `'${v}` : v;
   // Also quote ; and tabs: spreadsheets in some regions split on those.
   return /[",;\t\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 };
