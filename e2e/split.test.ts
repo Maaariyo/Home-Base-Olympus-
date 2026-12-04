@@ -65,6 +65,8 @@ test("exact split: save stays off until the amounts add up", async () => {
   await page.getByPlaceholder("e.g. Dinner").fill("Tickets");
   await page.getByPlaceholder("0.00").first().fill("1000");
   await page.getByRole("button", { name: "Exact amounts" }).click();
+  const label = page.getByRole("dialog").locator("span", { hasText: /^Aditi$/ });
+  assert.ok(((await label.boundingBox())?.width ?? 0) > 20, "names stay visible beside the amount boxes");
   await page.getByLabel("Amount for You").fill("600");
   await page.getByLabel("Amount for Aditi").fill("300");
   await page.getByText("₹100.00 left to assign").waitFor();

@@ -195,7 +195,7 @@ export function ExpenseSheet({ store, group, expense, onClose }: { store: SplitS
             {people.map((p) => (
               <label key={p.id} className="flex items-center gap-3 text-sm">
                 <span className="min-w-0 flex-1 truncate font-semibold">{name(p.id)} paid</span>
-                <input value={paidText[p.id] ?? ""} inputMode="decimal" placeholder="0.00" aria-label={`Amount ${name(p.id)} paid`} onChange={(e) => setPaidText({ ...paidText, [p.id]: e.target.value })} className={inputClass + " w-32 py-1.5 text-right"} />
+                <input value={paidText[p.id] ?? ""} inputMode="decimal" placeholder="0.00" aria-label={`Amount ${name(p.id)} paid`} onChange={(e) => setPaidText({ ...paidText, [p.id]: e.target.value })} className={inputClass.replace("w-full", "w-32") + " py-1.5 text-right"} />
               </label>
             ))}
           </div>
@@ -237,7 +237,7 @@ export function ExpenseSheet({ store, group, expense, onClose }: { store: SplitS
                       placeholder={mode === "SHARES" ? "0" : mode === "PERCENT" ? "0 %" : "0.00"}
                       aria-label={`${mode === "EXACT" ? "Amount" : mode === "PERCENT" ? "Percentage" : "Shares"} for ${name(p.id)}`}
                       onChange={(e) => setValues({ ...values, [p.id]: e.target.value })}
-                      className={inputClass + " w-24 py-1.5 text-right"}
+                      className={inputClass.replace("w-full", "w-24") + " py-1.5 text-right"}
                     />
                   </>
                 )}
